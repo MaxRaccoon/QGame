@@ -29,6 +29,8 @@
         <img id="me-avatar" src="" alt="">
         <span class="nm" id="me-name"></span>
         <span class="sc" id="me-score">0</span>
+        <span id="btn-leave" title="Выйти и зайти под другим именем"
+          style="opacity:.5;cursor:pointer;font-size:13px;padding:4px">выйти</span>
       </div>
 
       <!-- Аукцион: ставка -->
@@ -55,7 +57,8 @@
   <script>
     const socket = io({ query: { role: 'player' } });
     let state = null;
-    let myId = null;
+    // постоянный id игрока — переживает обновление страницы и обрыв связи
+    let myId = localStorage.getItem('qgame_player') || null;
     let avatarUrl = `/api/avatar/${Math.floor(Math.random() * 12)}`;
     let joined = false;
     let bidAmount = 0;
@@ -93,19 +96,49 @@
       img.src = URL.createObjectURL(f);
     };
 
+    // --- вход / возврат в игру ---
+    function enterGame(id, name, avatar) {
+      joined = true;
+      myId = id;
+      localStorage.setItem('qgame_player', id);
+      document.getElementById('join-card').classList.add('hidden');
+      document.getElementById('play-main').classList.remove('hidden');
+      document.getElementById('me-name').textContent = name;
+      document.getElementById('me-avatar').src = avatar;
+    }
+
+    function leaveGame() {
+      localStorage.removeItem('qgame_player');
+      location.reload();
+    }
+    document.getElementById('btn-leave').onclick = leaveGame;
+
     document.getElementById('btn-join').onclick = () => {
       const name = document.getElementById('name').value.trim() || 'Игрок';
       socket.emit('player:join', { name, avatar: avatarUrl }, (res) => {
-        if (res && res.ok) {
-          joined = true;
-          myId = res.id;
-          document.getElementById('join-card').classList.add('hidden');
-          document.getElementById('play-main').classList.remove('hidden');
-          document.getElementById('me-name').textContent = name;
-          document.getElementById('me-avatar').src = avatarUrl;
-        }
+        if (res && res.ok) enterGame(res.id, res.name || name, res.avatar || avatarUrl);
       });
     };
+
+    // авто-возврат при обновлении страницы и при каждом переподключении сокета
+    socket.on('connect', () => {
+      if (!myId) return;
+      socket.emit('player:rejoin', { id: myId }, (res) => {
+        if (res && res.ok) {
+          enterGame(res.id, res.name, res.avatar);
+        } else {
+          // сервер нас забыл (сброс игры / перезапуск) — показываем форму входа
+          localStorage.removeItem('qgame_player');
+          myId = null;
+          joined = false;
+          document.getElementById('play-main').classList.add('hidden');
+          document.getElementById('join-card').classList.remove('hidden');
+        }
+      });
+    });
+
+    // ведущий сбросил игру — выходим в форму входа
+    socket.on('game:reset', leaveGame);
 
     const buzzBtn = document.getElementById('buzz');
     buzzBtn.addEventListener('pointerdown', (e) => {
@@ -133,9 +166,9 @@
 
     function render(s) {
       state = s;
-      if (!joined || !s.me) return;
-      const me = s.players.find(p => p.id === s.me);
-      if (!me) return;
+      if (!joined) return;
+      const me = s.players.find(p => p.id === (s.me || myId));
+      if (!me) { leaveGame(); return; } // нас удалили из игры (сброс)
       document.getElementById('me-score').textContent = me.score;
 
       const status = document.getElementById('status');
@@ -166,7 +199,8 @@
       lastScreen = s.screen;
       document.getElementById('bid-status').textContent = '';
 
-      const alreadyWrong = s.wrong && s.wrong.includes(s.me);
+      const myPid = s.me || myId;
+      const alreadyWrong = s.wrong && s.wrong.includes(myPid);
       const recipient = s.current && s.current.recipient;
       const recipientName = recipient
         ? (s.players.find(p => p.id === recipient) || {}).name : null;
@@ -178,19 +212,19 @@
       } else if (s.screen === 'cat-pick') {
         status.textContent = '🐈 Кот в мешке! Ведущий выбирает, кому отдать вопрос…';
       } else if (s.screen === 'question') {
-        if (recipient && recipient !== s.me) {
+        if (recipient && recipient !== myPid) {
           status.textContent = `Отвечает: ${recipientName}`;
         } else if (alreadyWrong) {
           status.textContent = 'Вы уже ответили на этот вопрос';
         } else if (s.buzzOpen) {
           buzzBtn.disabled = false;
           buzzBtn.classList.add('armed');
-          status.textContent = recipient === s.me ? 'Ваш вопрос! Жмите, когда готовы' : 'Жмите!!!';
+          status.textContent = recipient === myPid ? 'Ваш вопрос! Жмите, когда готовы' : 'Жмите!!!';
         } else {
           status.textContent = 'Приготовьтесь…';
         }
       } else if (s.screen === 'answer') {
-        if (s.buzzed === s.me) {
+        if (s.buzzed === myPid) {
           buzzBtn.classList.add('won');
           status.textContent = 'Вы отвечаете! 🎤';
         } else {
@@ -198,7 +232,7 @@
           status.textContent = `Отвечает ${who}…`;
         }
       } else if (s.screen === 'reveal') {
-        status.textContent = 'Смотрим ответ на табло ✨';
+        status.textContent = 'Ответ — на табло 👀';
       }
     }
 

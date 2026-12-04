@@ -22,6 +22,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -355,6 +356,12 @@ app.post('/api/packs/:id/media', (req, res) => {
 const server = http.createServer(app);
 const io = new Server(server);
 
+// страховочная рассылка состояния: если у клиента что-то «зависло»,
+// максимум через 5 секунд придёт свежее состояние
+setInterval(() => {
+  if (state.players.size > 0 || state.screen !== 'lobby') broadcast();
+}, 5000);
+
 // ---------- Socket.IO ----------
 io.on('connection', (socket) => {
   const role = ['host', 'board', 'player'].includes(socket.handshake.query.role)
@@ -368,9 +375,11 @@ io.on('connection', (socket) => {
   // --- игрок ---
   if (role === 'player') {
     socket.on('player:join', ({ name, avatar } = {}, ack) => {
-      const id = socket.id;
-      const finalAvatar = (avatar && String(avatar).startsWith('/uploads/'))
-        ? avatar
+      const id = crypto.randomUUID(); // постоянный id, переживает переподключения
+      // принимаем выбранный игроком аватар (свой или из пула), иначе — случайный
+      const av = String(avatar || '');
+      const finalAvatar = (/^\/uploads\/[\w.\-]+$/.test(av) || /^\/api\/avatar\/\d+$/.test(av))
+        ? av
         : `/api/avatar/${Math.floor(Math.random() * AVATAR_POOL.length)}`;
       state.players.set(id, {
         id,
@@ -380,23 +389,37 @@ io.on('connection', (socket) => {
         connected: true,
         socketId: socket.id,
       });
-      if (typeof ack === 'function') ack({ ok: true, id });
+      socket.data.playerId = id;
+      if (typeof ack === 'function') ack({ ok: true, id, name: String(name || 'Игрок').slice(0, 24), avatar: finalAvatar });
+      broadcast();
+    });
+
+    // возвращение в игру после обновления страницы или обрыва связи
+    socket.on('player:rejoin', ({ id } = {}, ack) => {
+      const p = state.players.get(String(id || ''));
+      if (!p) { if (typeof ack === 'function') ack({ ok: false }); return; }
+      p.socketId = socket.id;
+      p.connected = true;
+      socket.data.playerId = p.id;
+      if (typeof ack === 'function') ack({ ok: true, id: p.id, name: p.name, avatar: p.avatar });
+      socket.emit('state', { ...snapshot('player', p.id), me: p.id });
       broadcast();
     });
 
     socket.on('buzz', () => {
-      const me = state.players.get(socket.id);
+      const pid = socket.data.playerId;
+      const me = pid && state.players.get(pid);
       if (!me) return;
       if (state.screen !== 'question' || !state.buzzOpen) return;
-      if (state.wrong.has(socket.id)) return;
+      if (state.wrong.has(pid)) return;
       // кот/аукцион: жать может только назначенный игрок
-      if (state.current && state.current.recipient && state.current.recipient !== socket.id) return;
+      if (state.current && state.current.recipient && state.current.recipient !== pid) return;
       // пауза: запоминаем остаток времени, пока игрок отвечает
       state.buzzRemaining = Math.max(0, (state.buzzDeadline || Date.now()) - Date.now());
       clearBuzzTimer();
       state.buzzOpen = false;
       state.buzzDeadline = null;
-      state.buzzed = socket.id;
+      state.buzzed = pid;
       state.screen = 'answer';
       broadcast();
     });
@@ -404,20 +427,23 @@ io.on('connection', (socket) => {
     // ставка на аукционе
     socket.on('bid', ({ amount } = {}) => {
       if (state.screen !== 'auction' || !state.current) return;
-      const me = state.players.get(socket.id);
+      const pid = socket.data.playerId;
+      const me = pid && state.players.get(pid);
       if (!me) return;
       let a = Math.round(Number(amount));
       if (!Number.isFinite(a)) return;
       // лимит: от 0 до номинала + очки игрока (если они больше нуля)
       const maxBid = state.current.value + Math.max(0, me.score);
       a = Math.max(0, Math.min(maxBid, a));
-      state.auctionBids.set(socket.id, a); // повторная ставка перезаписывает
+      state.auctionBids.set(pid, a); // повторная ставка перезаписывает
       broadcast();
     });
 
     socket.on('disconnect', () => {
-      const me = state.players.get(socket.id);
-      if (me) { me.connected = false; me.socketId = null; broadcast(); }
+      const pid = socket.data.playerId;
+      const me = pid && state.players.get(pid);
+      // помечаем offline, только если это всё ещё актуальное соединение игрока
+      if (me && me.socketId === socket.id) { me.connected = false; me.socketId = null; broadcast(); }
     });
 
     socket.emit('state', { ...snapshot('player', null), me: null });
@@ -562,6 +588,7 @@ io.on('connection', (socket) => {
       state.buzzDeadline = null;
       state.buzzRemaining = null;
       state.players.clear();
+      io.emit('game:reset'); // игроки выходят в форму входа
       broadcast();
     });
   }
