@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QGame — Ведущий</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="host">
+    <div class="host-header">
+      <h1>🎙 Кабинет ведущего</h1>
+      <button class="btn red" id="btn-reset">Сбросить игру</button>
+    </div>
+
+    <!-- Лобби -->
+    <div id="h-lobby" class="hidden">
+      <div class="panel qr-box">
+        <h2>Подключение игроков</h2>
+        <img id="h-qr" alt="QR">
+        <div class="u" id="h-url"></div>
+      </div>
+      <div class="panel">
+        <h2>Пакет вопросов</h2>
+        <select id="pack-select" style="width:100%;font-size:17px;padding:10px;border-radius:10px;background:#0d1749;color:#fff;border:2px solid #2b3fa0"></select>
+        <div style="margin-top:10px"><a href="/editor" style="color:var(--accent)">🛠 Редактор пакетов</a></div>
+      </div>
+      <div class="panel">
+        <h2>Игроки</h2>
+        <div class="player-list" id="h-lobby-players"></div>
+        <div class="btn-row">
+          <button class="btn green" id="btn-start">Начать игру</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Выбор вопроса -->
+    <div id="h-board" class="hidden">
+      <div class="panel">
+        <h2>Игроки и счёт</h2>
+        <div class="player-list" id="h-players"></div>
+      </div>
+      <div class="panel">
+        <h2>Выберите ячейку (игрок называет категорию и стоимость)</h2>
+        <div class="host-board" id="h-grid"></div>
+      </div>
+    </div>
+
+    <!-- Кот в мешке: выбор игрока -->
+    <div id="h-cat" class="hidden">
+      <div class="panel">
+        <h2>🐈 Кот в мешке! Кому передаём вопрос?</h2>
+        <div class="btn-row" id="h-cat-players"></div>
+        <div class="btn-row">
+          <button class="btn ghost" id="btn-back-cat">← Назад к табло</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Аукцион: ставки -->
+    <div id="h-auction" class="hidden">
+      <div class="panel">
+        <h2>🔨 Аукцион! Собираем ставки…</h2>
+        <div class="player-list" id="h-auction-players"></div>
+        <div class="btn-row">
+          <button class="btn green" id="btn-auction-open">Открыть вопрос победителю</button>
+          <button class="btn ghost" id="btn-back-auction">← Назад к табло</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Раскрытие ответа: на табло показано медиа, ведущий видит текстовый ответ -->
+    <div id="h-reveal" class="hidden">
+      <div class="panel">
+        <h2>✨ Ответ показан на табло</h2>
+        <div class="host-a" id="h-r-answer"></div>
+        <img id="h-r-img" class="h-media hidden" alt="Картинка к ответу">
+        <audio id="h-r-audio" class="hidden" controls></audio>
+        <div class="btn-row">
+          <button class="btn ghost" id="btn-play-reveal">▶ Аудио на табло ещё раз</button>
+          <button class="btn green" id="btn-reveal-back">← К табло</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Вопрос -->
+    <div id="h-question" class="hidden">
+      <div class="panel">
+        <h2 id="h-q-meta"></h2>
+        <img id="h-q-img" class="h-media hidden" alt="">
+        <div class="host-q" id="h-q-text"></div>
+        <div class="host-a" id="h-q-answer"></div>
+        <img id="h-a-img" class="h-media hidden" alt="Картинка к ответу">
+        <audio id="h-a-audio" class="hidden" controls></audio>
+        <div style="margin-top:14px" class="host-timer" id="h-timer"></div>
+        <div class="btn-row">
+          <button class="btn green" id="btn-correct" disabled>✔ Правильно</button>
+          <button class="btn red" id="btn-wrong" disabled>✘ Неверно</button>
+          <button class="btn ghost" id="btn-play-audio">▶ Аудио ещё раз</button>
+          <button class="btn ghost" id="btn-reopen">↻ Ещё время</button>
+          <button class="btn ghost" id="btn-back">← Назад к табло</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Игроки</h2>
+        <div class="player-list" id="h-players2"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({ query: { role: 'host' } });
+    let state = null;
+
+    fetch('/api/join').then(r => r.json()).then(({ url, qr }) => {
+      document.getElementById('h-url').textContent = url;
+      document.getElementById('h-qr').src = qr;
+    });
+
+    socket.on('toast', (msg) => {
+      const t = document.createElement('div');
+      t.className = 'toast';
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 4000);
+    });
+
+    setInterval(() => {
+      if (!state) return;
+      const el = document.getElementById('h-timer');
+      if (state.screen === 'answer') { el.textContent = '⏸ пауза — отвечает игрок'; el.classList.remove('low'); return; }
+      if (!state.buzzDeadline) return;
+      const left = Math.max(0, Math.ceil((state.buzzDeadline - Date.now()) / 1000));
+      el.textContent = left ? `${left} сек` : 'время вышло';
+      el.classList.toggle('low', left <= 5);
+    }, 250);
+
+    function playerRows(el, s) {
+      el.innerHTML = '';
+      if (!s.players.length) { el.innerHTML = '<div style="opacity:.6">Пока никого нет…</div>'; return; }
+      s.players.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'player-row';
+        row.innerHTML = `<span class="dot ${p.connected ? '' : 'off'}"></span>
+          <img src="${p.avatar}" alt=""><span class="nm"></span>
+          ${s.wrong && s.wrong.includes(p.id) ? '<span style="color:var(--red)">✘</span>' : ''}
+          ${s.buzzed === p.id ? '<span style="color:var(--green);font-weight:800">ОТВЕЧАЕТ</span>' : ''}
+          ${s.current && s.current.recipient === p.id && !s.buzzed ? '<span style="color:var(--accent);font-weight:800">🎯 нажимает</span>' : ''}
+          <span class="sc">${p.score}</span>`;
+        row.querySelector('.nm').textContent = p.name;
+        el.appendChild(row);
+      });
+    }
+
+    function render(s) {
+      state = s;
+      document.getElementById('h-lobby').classList.toggle('hidden', s.screen !== 'lobby');
+      document.getElementById('h-board').classList.toggle('hidden', s.screen !== 'board');
+      document.getElementById('h-cat').classList.toggle('hidden', s.screen !== 'cat-pick');
+      document.getElementById('h-auction').classList.toggle('hidden', s.screen !== 'auction');
+      document.getElementById('h-question').classList.toggle('hidden',
+        s.screen !== 'question' && s.screen !== 'answer');
+      document.getElementById('h-reveal').classList.toggle('hidden', s.screen !== 'reveal');
+
+      // ушли с экрана вопроса — останавливаем аудио ответа
+      if (s.screen !== 'question' && s.screen !== 'answer') {
+        const aAud = document.getElementById('h-a-audio');
+        if (aAud.dataset.src) aAud.pause();
+      }
+      // ушли с экрана раскрытия — тоже останавливаем аудио
+      if (s.screen !== 'reveal') {
+        const rAud = document.getElementById('h-r-audio');
+        if (rAud.dataset.src) rAud.pause();
+      }
+
+      // панель раскрытия: текстовый ответ + то же медиа, что на табло
+      if (s.screen === 'reveal') {
+        document.getElementById('h-r-answer').textContent = `Ответ: ${s.answer || ''}`;
+        const rImg = document.getElementById('h-r-img');
+        if (s.answerImg) { rImg.src = s.answerImg; rImg.classList.remove('hidden'); }
+        else rImg.classList.add('hidden');
+        const rAud = document.getElementById('h-r-audio');
+        if (s.answerAudio) {
+          if (rAud.dataset.src !== s.answerAudio) {
+            rAud.src = s.answerAudio;
+            rAud.dataset.src = s.answerAudio;
+          }
+          rAud.classList.remove('hidden');
+        } else if (rAud.dataset.src) {
+          rAud.pause();
+          rAud.removeAttribute('src');
+          rAud.dataset.src = '';
+          rAud.classList.add('hidden');
+        }
+        document.getElementById('btn-play-reveal').style.display = s.answerAudio ? '' : 'none';
+      }
+
+      if (s.screen === 'lobby') {
+        playerRows(document.getElementById('h-lobby-players'), s);
+        document.getElementById('btn-start').disabled = s.players.length === 0;
+        // список пакетов
+        if (s.packs) {
+          const sel = document.getElementById('pack-select');
+          const sig = s.packs.map(p => p.id).join('|');
+          if (sel.dataset.sig !== sig) {
+            sel.dataset.sig = sig;
+            sel.innerHTML = '';
+            s.packs.forEach(p => {
+              const o = document.createElement('option');
+              o.value = p.id;
+              o.textContent = `${p.title} (games/${p.id})`;
+              sel.appendChild(o);
+            });
+          }
+          sel.value = s.packId;
+        }
+        return;
+      }
+
+      playerRows(document.getElementById('h-players'), s);
+      playerRows(document.getElementById('h-players2'), s);
+
+      // табло: 🐈/🔨 видны только ведущему
+      if (s.screen === 'board' && s.board) {
+        const g = document.getElementById('h-grid');
+        g.innerHTML = '';
+        g.style.gridTemplateColumns = `1.4fr repeat(${s.board[0].questions.length}, 1fr)`;
+        s.board.forEach((c, ci) => {
+          const cat = document.createElement('div');
+          cat.className = 'hcell cat';
+          cat.textContent = c.name;
+          g.appendChild(cat);
+          c.questions.forEach((q, i) => {
+            const el = document.createElement('div');
+            el.className = 'hcell' + (q.used ? ' used' : '');
+            const mark = q.type === 'cat' ? '🐈' : q.type === 'auction' ? '🔨' : '';
+            el.textContent = q.used ? '—' : `${mark}${q.value}`;
+            if (!q.used) el.onclick = () => socket.emit('host:pick', { cat: ci, idx: i });
+            g.appendChild(el);
+          });
+        });
+      }
+
+      // кот: выбор игрока
+      if (s.screen === 'cat-pick') {
+        const wrap = document.getElementById('h-cat-players');
+        wrap.innerHTML = '';
+        s.players.filter(p => p.connected).forEach(p => {
+          const b = document.createElement('button');
+          b.className = 'btn';
+          b.textContent = p.name;
+          b.onclick = () => socket.emit('host:cat-give', { playerId: p.id });
+          wrap.appendChild(b);
+        });
+      }
+
+      // аукцион: ставки
+      if (s.screen === 'auction' && s.auction) {
+        const wrap = document.getElementById('h-auction-players');
+        wrap.innerHTML = '';
+        s.players.forEach(p => {
+          const bid = s.auction.bids.find(b => b.id === p.id);
+          const row = document.createElement('div');
+          row.className = 'player-row';
+          row.innerHTML = `<img src="${p.avatar}" alt=""><span class="nm"></span>
+            <span class="sc">${bid ? 'ставка: ' + bid.amount : '⏳ думает'}</span>`;
+          row.querySelector('.nm').textContent = p.name;
+          wrap.appendChild(row);
+        });
+        document.getElementById('btn-auction-open').disabled = s.auction.bids.length === 0;
+      }
+
+      if (s.current && (s.screen === 'question' || s.screen === 'answer')) {
+        const catName = s.board ? s.board[s.current.cat].name : '';
+        let meta = `${catName} — ${s.current.bid || s.current.value}`;
+        if (s.current.type === 'cat') meta = `🐈 Кот в мешке · ${meta}`;
+        if (s.current.type === 'auction') meta = `🔨 Аукцион · ставка ${s.current.bid || '…'}`;
+        document.getElementById('h-q-meta').textContent = meta;
+        document.getElementById('h-q-text').textContent = s.current.q;
+        document.getElementById('h-q-answer').textContent = `Ответ: ${s.answer || ''}`;
+        // медиа ответа (видно только ведущему)
+        const aImg = document.getElementById('h-a-img');
+        if (s.answerImg) { aImg.src = s.answerImg; aImg.classList.remove('hidden'); }
+        else aImg.classList.add('hidden');
+        const aAud = document.getElementById('h-a-audio');
+        if (s.answerAudio) {
+          if (aAud.dataset.src !== s.answerAudio) {
+            aAud.src = s.answerAudio;
+            aAud.dataset.src = s.answerAudio;
+          }
+          aAud.classList.remove('hidden');
+        } else if (aAud.dataset.src) {
+          aAud.pause();
+          aAud.removeAttribute('src');
+          aAud.dataset.src = '';
+          aAud.classList.add('hidden');
+        }
+        const img = document.getElementById('h-q-img');
+        if (s.current.img) { img.src = s.current.img; img.classList.remove('hidden'); }
+        else img.classList.add('hidden');
+        document.getElementById('btn-play-audio').style.display = s.current.audio ? '' : 'none';
+        const answering = s.screen === 'answer' && s.buzzed;
+        document.getElementById('btn-correct').disabled = !answering;
+        document.getElementById('btn-wrong').disabled = !answering;
+      }
+    }
+
+    document.getElementById('btn-start').onclick = () => socket.emit('host:start');
+    document.getElementById('pack-select').onchange = (e) => socket.emit('host:select-pack', { id: e.target.value });
+    document.getElementById('btn-correct').onclick = () => socket.emit('host:judge', { correct: true });
+    document.getElementById('btn-wrong').onclick = () => socket.emit('host:judge', { correct: false });
+    document.getElementById('btn-reopen').onclick = () => socket.emit('host:reopen');
+    document.getElementById('btn-back').onclick = () => socket.emit('host:back');
+    document.getElementById('btn-back-cat').onclick = () => socket.emit('host:back');
+    document.getElementById('btn-back-auction').onclick = () => socket.emit('host:back');
+    document.getElementById('btn-auction-open').onclick = () => socket.emit('host:auction-open');
+    document.getElementById('btn-play-audio').onclick = () => socket.emit('host:play-media');
+    document.getElementById('btn-play-reveal').onclick = () => socket.emit('host:play-media');
+    document.getElementById('btn-reveal-back').onclick = () => socket.emit('host:back');
+    document.getElementById('btn-reset').onclick = () => {
+      if (confirm('Сбросить игру? Игроки и счёт будут удалены.')) socket.emit('host:reset');
+    };
+
+    socket.on('state', render);
+  </script>
+</body>
+</html>

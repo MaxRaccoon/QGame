@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>QGame — Играть</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="play">
+    <!-- Вход -->
+    <div class="join-card" id="join-card">
+      <h1>🎮 Присоединиться</h1>
+      <input type="text" id="name" maxlength="24" placeholder="Ваше имя" autocomplete="off">
+      <div class="avatar-pick">
+        <img id="avatar-preview" src="" alt="аватар">
+        <div class="col">
+          <button class="btn ghost" id="btn-random">🎲 Случайный</button>
+          <button class="btn ghost" id="btn-upload">📷 Загрузить фото</button>
+          <input type="file" id="file" accept="image/*" class="hidden">
+        </div>
+      </div>
+      <button class="btn green" id="btn-join" style="width:100%">Войти в игру</button>
+    </div>
+
+    <!-- Игровой экран -->
+    <div class="play-main hidden" id="play-main">
+      <div class="me-bar">
+        <img id="me-avatar" src="" alt="">
+        <span class="nm" id="me-name"></span>
+        <span class="sc" id="me-score">0</span>
+      </div>
+
+      <!-- Аукцион: ставка -->
+      <div class="bid-panel hidden" id="bid-panel">
+        <div class="bid-title">🔨 Аукцион!</div>
+        <div class="bid-hint" id="bid-hint"></div>
+        <div class="bid-row">
+          <button class="btn ghost" id="bid-minus">−100</button>
+          <div class="bid-value" id="bid-value">0</div>
+          <button class="btn ghost" id="bid-plus">+100</button>
+        </div>
+        <button class="btn green" id="btn-bid" style="width:100%">Сделать ставку</button>
+        <div class="play-status" id="bid-status"></div>
+      </div>
+
+      <div class="buzz-wrap" id="buzz-wrap">
+        <button id="buzz" disabled>ОТВЕТ</button>
+      </div>
+      <div class="play-status" id="status">Ждём начала игры…</div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({ query: { role: 'player' } });
+    let state = null;
+    let myId = null;
+    let avatarUrl = `/api/avatar/${Math.floor(Math.random() * 12)}`;
+    let joined = false;
+    let bidAmount = 0;
+
+    const preview = document.getElementById('avatar-preview');
+    preview.src = avatarUrl;
+
+    document.getElementById('btn-random').onclick = () => {
+      avatarUrl = `/api/avatar/${Math.floor(Math.random() * 12)}`;
+      preview.src = avatarUrl;
+    };
+
+    // загрузка своего фото: ужимаем до 128px и отправляем на сервер
+    const fileInput = document.getElementById('file');
+    document.getElementById('btn-upload').onclick = () => fileInput.click();
+    fileInput.onchange = () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      const img = new Image();
+      img.onload = () => {
+        const size = 128;
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const ctx = c.getContext('2d');
+        const side = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+        fetch('/api/avatar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: c.toDataURL('image/jpeg', 0.85) }),
+        }).then(r => r.json()).then(({ url }) => {
+          if (url) { avatarUrl = url; preview.src = url; }
+        });
+      };
+      img.src = URL.createObjectURL(f);
+    };
+
+    document.getElementById('btn-join').onclick = () => {
+      const name = document.getElementById('name').value.trim() || 'Игрок';
+      socket.emit('player:join', { name, avatar: avatarUrl }, (res) => {
+        if (res && res.ok) {
+          joined = true;
+          myId = res.id;
+          document.getElementById('join-card').classList.add('hidden');
+          document.getElementById('play-main').classList.remove('hidden');
+          document.getElementById('me-name').textContent = name;
+          document.getElementById('me-avatar').src = avatarUrl;
+        }
+      });
+    };
+
+    const buzzBtn = document.getElementById('buzz');
+    buzzBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (buzzBtn.classList.contains('armed')) socket.emit('buzz');
+    });
+
+    // --- аукцион ---
+    const bidPanel = document.getElementById('bid-panel');
+    let bidTouched = false; // игрок сам крутил +/-
+    let lastScreen = null;
+    function setBid(v, min, max) {
+      bidAmount = Math.max(min, Math.min(max, v));
+      document.getElementById('bid-value').textContent = bidAmount;
+    }
+    document.getElementById('bid-minus').onclick = () => {
+      if (state && state.auction) { bidTouched = true; setBid(bidAmount - 100, state.auction.min, state.auction.max); }
+    };
+    document.getElementById('bid-plus').onclick = () => {
+      if (state && state.auction) { bidTouched = true; setBid(bidAmount + 100, state.auction.min, state.auction.max); }
+    };
+    document.getElementById('btn-bid').onclick = () => {
+      socket.emit('bid', { amount: bidAmount });
+    };
+
+    function render(s) {
+      state = s;
+      if (!joined || !s.me) return;
+      const me = s.players.find(p => p.id === s.me);
+      if (!me) return;
+      document.getElementById('me-score').textContent = me.score;
+
+      const status = document.getElementById('status');
+      buzzBtn.classList.remove('armed', 'won');
+      buzzBtn.disabled = true;
+
+      // --- аукцион ---
+      const isAuction = s.screen === 'auction' && s.auction;
+      bidPanel.classList.toggle('hidden', !isAuction);
+      document.getElementById('buzz-wrap').classList.toggle('hidden', isAuction);
+      if (isAuction) {
+        const a = s.auction;
+        const nominal = a.nominal ?? a.min ?? 0; // на случай старого сервера
+        // аукцион только открылся: сбрасываем редактирование, стартуем с номинала
+        if (lastScreen !== 'auction') {
+          bidTouched = false;
+          bidAmount = a.myBid != null ? a.myBid : nominal;
+        }
+        lastScreen = s.screen;
+        document.getElementById('bid-hint').textContent =
+          `Номинал вопроса: ${nominal} · ставка от ${a.min} до ${a.max}`;
+        if (!bidTouched) setBid(bidAmount, a.min, a.max);
+        document.getElementById('bid-status').textContent =
+          a.myBid != null ? `Ваша ставка: ${a.myBid} — можно изменить` : '';
+        status.textContent = 'Делайте вашу ставку!';
+        return;
+      }
+      lastScreen = s.screen;
+      document.getElementById('bid-status').textContent = '';
+
+      const alreadyWrong = s.wrong && s.wrong.includes(s.me);
+      const recipient = s.current && s.current.recipient;
+      const recipientName = recipient
+        ? (s.players.find(p => p.id === recipient) || {}).name : null;
+
+      if (s.screen === 'lobby') {
+        status.textContent = 'Ждём начала игры…';
+      } else if (s.screen === 'board') {
+        status.textContent = 'Смотрим на табло 👀';
+      } else if (s.screen === 'cat-pick') {
+        status.textContent = '🐈 Кот в мешке! Ведущий выбирает, кому отдать вопрос…';
+      } else if (s.screen === 'question') {
+        if (recipient && recipient !== s.me) {
+          status.textContent = `Отвечает: ${recipientName}`;
+        } else if (alreadyWrong) {
+          status.textContent = 'Вы уже ответили на этот вопрос';
+        } else if (s.buzzOpen) {
+          buzzBtn.disabled = false;
+          buzzBtn.classList.add('armed');
+          status.textContent = recipient === s.me ? 'Ваш вопрос! Жмите, когда готовы' : 'Жмите!!!';
+        } else {
+          status.textContent = 'Приготовьтесь…';
+        }
+      } else if (s.screen === 'answer') {
+        if (s.buzzed === s.me) {
+          buzzBtn.classList.add('won');
+          status.textContent = 'Вы отвечаете! 🎤';
+        } else {
+          const who = (s.players.find(p => p.id === s.buzzed) || {}).name || 'другой игрок';
+          status.textContent = `Отвечает ${who}…`;
+        }
+      } else if (s.screen === 'reveal') {
+        status.textContent = 'Смотрим ответ на табло ✨';
+      }
+    }
+
+    socket.on('state', render);
+  </script>
+</body>
+</html>

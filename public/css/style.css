@@ -1,0 +1,186 @@
+:root {
+  --bg: #0b1440;
+  --bg2: #101c5a;
+  --accent: #ffd34d;
+  --green: #2ecc71;
+  --red: #e74c3c;
+  --text: #ffffff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: radial-gradient(ellipse at center, var(--bg2), var(--bg));
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+}
+.hidden { display: none !important; }
+
+/* ---------- ТАБЛО ---------- */
+#board-screen { display: flex; flex-direction: column; height: 100vh; padding: 2vh 2vw; }
+.game-title {
+  text-align: center; font-size: 4vh; font-weight: 800;
+  color: var(--accent); text-transform: uppercase; letter-spacing: .3vw;
+  margin-bottom: 1.5vh; text-shadow: 0 0 24px rgba(255, 211, 77, .35);
+}
+.grid { flex: 1; display: flex; flex-direction: column; gap: 1vh; }
+.grid-row { flex: 1; display: flex; gap: 1vw; }
+.cell {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #16236e, #101a52);
+  border: 3px solid #2b3fa0; border-radius: 12px;
+  font-size: 4.2vh; font-weight: 800; color: var(--accent);
+}
+.cell.cat { flex: 1.5; font-size: 3vh; color: #cfe0ff; text-transform: uppercase; letter-spacing: .1em; padding: 0 1vw; text-align: center; }
+.cell.used { opacity: .18; }
+.scores {
+  display: flex; gap: 1.5vw; justify-content: center; align-items: stretch;
+  padding-top: 1.5vh; min-height: 11vh; flex-wrap: wrap;
+}
+.score-card {
+  display: flex; align-items: center; gap: 1vw;
+  background: rgba(255, 255, 255, .07); border: 2px solid rgba(255,255,255,.15);
+  border-radius: 14px; padding: .8vh 1.2vw;
+}
+.score-card img { width: 7vh; height: 7vh; border-radius: 12px; object-fit: cover; }
+.score-card .pname { font-size: 2.4vh; font-weight: 600; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-card .pscore { font-size: 3.2vh; font-weight: 800; color: var(--accent); }
+.score-card.buzzed { border-color: var(--green); box-shadow: 0 0 30px rgba(46, 204, 113, .6); }
+.score-card.wrong { opacity: .35; }
+
+/* компактный режим, когда игроков много (7+) */
+.scores.many { gap: .6vw; min-height: 8vh; }
+.scores.many .score-card { padding: .4vh .7vw; border-radius: 10px; }
+.scores.many .score-card img { width: 4.6vh; height: 4.6vh; border-radius: 8px; }
+.scores.many .score-card .pname { font-size: 1.9vh; max-width: 12ch; }
+.scores.many .score-card .pscore { font-size: 2.5vh; }
+
+/* ---------- ВОПРОС НА ТАБЛО ---------- */
+#question-overlay {
+  position: fixed; inset: 0; z-index: 10;
+  background: rgba(5, 9, 34, .96);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 5vh 6vw; text-align: center;
+}
+.q-meta { font-size: 3.4vh; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .2em; margin-bottom: 3vh; }
+.q-text { font-size: 6vh; font-weight: 700; line-height: 1.25; max-width: 75vw; }
+.q-timer { margin-top: 5vh; font-size: 9vh; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; }
+.q-timer.low { color: var(--red); }
+.q-buzzed { margin-top: 4vh; display: flex; align-items: center; gap: 2vw; }
+.q-buzzed img { width: 14vh; height: 14vh; border-radius: 20px; object-fit: cover; box-shadow: 0 0 40px rgba(46,204,113,.7); }
+.q-buzzed .who { font-size: 5vh; font-weight: 800; color: var(--green); }
+
+/* ---------- ЛОББИ НА ТАБЛО ---------- */
+#lobby-overlay {
+  position: fixed; inset: 0; z-index: 10;
+  background: rgba(5, 9, 34, .96);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh;
+}
+#lobby-overlay h1 { font-size: 7vh; color: var(--accent); text-transform: uppercase; }
+#lobby-overlay .hint { font-size: 3vh; opacity: .85; }
+#lobby-overlay .url { font-size: 4vh; font-weight: 700; color: var(--green); }
+#lobby-overlay img.qr { width: 30vh; height: 30vh; border-radius: 16px; background: #fff; padding: 8px; }
+
+/* ---------- ВЕДУЩИЙ ---------- */
+#host { height: 100vh; overflow-y: auto; padding: 20px; max-width: 900px; margin: 0 auto; }
+.host-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.host-header h1 { font-size: 24px; color: var(--accent); }
+.panel { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+.panel h2 { font-size: 17px; margin-bottom: 12px; opacity: .85; }
+.btn {
+  display: inline-block; border: none; border-radius: 12px; cursor: pointer;
+  font-size: 18px; font-weight: 700; padding: 12px 26px; color: #08102e;
+  background: var(--accent); transition: transform .06s;
+}
+.btn:active { transform: scale(.96); }
+.btn.green { background: var(--green); }
+.btn.red { background: var(--red); color: #fff; }
+.btn.ghost { background: rgba(255,255,255,.12); color: #fff; }
+.btn:disabled { opacity: .35; cursor: default; }
+.btn-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.host-board { display: grid; gap: 8px; }
+.host-board .hcell {
+  background: #16236e; border: 2px solid #2b3fa0; border-radius: 10px;
+  color: var(--accent); font-weight: 700; font-size: 18px; padding: 14px 6px;
+  text-align: center; cursor: pointer;
+}
+.host-board .hcell.cat { color: #cfe0ff; cursor: default; font-size: 14px; text-transform: uppercase; }
+.host-board .hcell.used { opacity: .2; cursor: default; }
+.host-board .hcell:not(.used):not(.cat):hover { border-color: var(--accent); }
+.host-q { font-size: 22px; font-weight: 700; line-height: 1.4; }
+.host-a { font-size: 22px; font-weight: 800; color: var(--green); margin-top: 12px; }
+.host-timer { font-size: 40px; font-weight: 800; color: var(--green); }
+.host-timer.low { color: var(--red); }
+.player-list { display: flex; flex-direction: column; gap: 8px; }
+.player-row { display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.05); border-radius: 10px; padding: 8px 12px; }
+.player-row img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.player-row .nm { flex: 1; font-weight: 600; }
+.player-row .sc { font-weight: 800; color: var(--accent); font-size: 20px; }
+.player-row .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
+.player-row .dot.off { background: var(--red); }
+.qr-box { text-align: center; }
+.qr-box img { width: 180px; height: 180px; background: #fff; border-radius: 12px; padding: 6px; }
+.qr-box .u { color: var(--green); font-weight: 700; margin-top: 8px; word-break: break-all; }
+.toast {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  background: #222c66; border: 1px solid var(--accent); color: #fff;
+  padding: 12px 22px; border-radius: 12px; z-index: 99; font-weight: 600;
+}
+
+/* ---------- ИГРОК ---------- */
+#play { height: 100dvh; display: flex; flex-direction: column; padding: 18px; }
+.join-card { margin: auto; width: 100%; max-width: 380px; background: rgba(255,255,255,.07); border-radius: 18px; padding: 24px; }
+.join-card h1 { font-size: 24px; text-align: center; margin-bottom: 18px; color: var(--accent); }
+.join-card input[type=text] {
+  width: 100%; font-size: 20px; padding: 14px; border-radius: 12px; border: 2px solid #2b3fa0;
+  background: #0d1749; color: #fff; margin-bottom: 14px;
+}
+.avatar-pick { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.avatar-pick img { width: 72px; height: 72px; border-radius: 16px; object-fit: cover; }
+.avatar-pick .col { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.avatar-pick .btn { font-size: 14px; padding: 8px 12px; }
+.play-main { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.me-bar { display: flex; align-items: center; gap: 14px; width: 100%; background: rgba(255,255,255,.07); border-radius: 16px; padding: 12px 16px; }
+.me-bar img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
+.me-bar .nm { font-size: 20px; font-weight: 700; flex: 1; }
+.me-bar .sc { font-size: 30px; font-weight: 800; color: var(--accent); }
+.buzz-wrap { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }
+#buzz {
+  width: min(72vw, 58dvh); height: min(72vw, 58dvh); border-radius: 50%;
+  border: none; font-size: 8vw; font-weight: 900; letter-spacing: .05em;
+  background: #3a466f; color: #96a0c8; cursor: default;
+  box-shadow: 0 10px 0 #232c52, 0 18px 40px rgba(0,0,0,.5);
+  transition: background .15s, color .15s, transform .05s;
+}
+#buzz.armed { background: var(--green); color: #062b14; cursor: pointer; box-shadow: 0 10px 0 #1d8a4c, 0 0 60px rgba(46,204,113,.55); }
+#buzz.armed:active { transform: translateY(8px); box-shadow: 0 2px 0 #1d8a4c; }
+#buzz.won { background: var(--accent); color: #4a3500; }
+.play-status { text-align: center; font-size: 20px; min-height: 30px; margin-top: 10px; opacity: .9; }
+
+/* ---------- СПЕЦВОПРОСЫ И МЕДИА ---------- */
+#special-overlay, #reveal-overlay {
+  position: fixed; inset: 0; z-index: 10;
+  background: rgba(5, 9, 34, .96);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh;
+}
+.big-emoji { font-size: 24vh; line-height: 1; }
+.special-title { font-size: 8vh; font-weight: 800; color: var(--accent); text-transform: uppercase; }
+.q-media { max-height: 38vh; max-width: 70vw; border-radius: 16px; margin-bottom: 3vh; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+.audio-btn {
+  font-size: 4vh; font-weight: 700; padding: 2vh 5vw; border-radius: 999px;
+  border: 3px solid var(--accent); background: transparent; color: var(--accent);
+  cursor: pointer; margin-bottom: 3vh;
+}
+.h-media { max-width: 320px; max-height: 220px; border-radius: 10px; margin-bottom: 12px; }
+
+/* ---------- АУКЦИОН У ИГРОКА ---------- */
+.bid-panel {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; width: 100%; max-width: 380px; margin: 0 auto;
+}
+.bid-title { font-size: 26px; font-weight: 800; color: var(--accent); }
+.bid-hint { font-size: 15px; opacity: .8; text-align: center; }
+.bid-row { display: flex; align-items: center; gap: 16px; }
+.bid-row .btn { font-size: 18px; padding: 10px 16px; }
+.bid-value { font-size: 52px; font-weight: 800; color: var(--green); min-width: 120px; text-align: center; font-variant-numeric: tabular-nums; }

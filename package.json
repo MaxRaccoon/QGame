@@ -1,0 +1,19 @@
+{
+  "name": "qgame",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальная игра «Своя игра» для компании: сервер + табло + ведущий + игроки",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}

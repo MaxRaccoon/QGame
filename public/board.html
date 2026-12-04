@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QGame — Табло</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- Лобби: ожидание игроков -->
+  <div id="lobby-overlay" class="hidden">
+    <h1 id="lobby-title">Своя игра</h1>
+    <div class="hint">Игроки, заходите с телефонов:</div>
+    <div class="url" id="join-url"></div>
+    <img class="qr" id="join-qr" alt="QR для подключения">
+    <div class="hint" id="lobby-count"></div>
+  </div>
+
+  <!-- Основное табло -->
+  <div id="board-screen" class="hidden">
+    <div class="game-title" id="game-title"></div>
+    <div class="grid" id="grid"></div>
+    <div class="scores" id="scores"></div>
+  </div>
+
+  <!-- Спецвопрос: кот / аукцион -->
+  <div id="special-overlay" class="hidden">
+    <div class="big-emoji" id="special-emoji"></div>
+    <div class="special-title" id="special-title"></div>
+  </div>
+
+  <!-- Вопрос -->
+  <div id="question-overlay" class="hidden">
+    <div class="q-meta" id="q-meta"></div>
+    <img id="q-img" class="q-media hidden" alt="Иллюстрация к вопросу">
+    <button id="q-audio-btn" class="audio-btn hidden">▶ Слушать</button>
+    <div class="q-text" id="q-text"></div>
+    <div class="q-timer" id="q-timer"></div>
+    <div class="q-buzzed hidden" id="q-buzzed">
+      <img id="q-avatar" alt="">
+      <div class="who" id="q-who"></div>
+    </div>
+  </div>
+
+  <!-- Раскрытие ответа: медиа показывается всем после того, как вопрос сыгран -->
+  <div id="reveal-overlay" class="hidden">
+    <div class="special-title">Ответ</div>
+    <img id="r-img" class="q-media hidden" alt="Картинка ответа">
+    <div class="big-emoji hidden" id="r-emoji">🎵</div>
+    <button id="r-audio-btn" class="audio-btn hidden">▶ Слушать</button>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({ query: { role: 'board' } });
+    let state = null;
+    let audioEl = null;
+    let audioBlocked = false;
+    let revealAudioEl = null;
+
+    fetch('/api/join').then(r => r.json()).then(({ url, qr }) => {
+      document.getElementById('join-url').textContent = url;
+      document.getElementById('join-qr').src = qr;
+    });
+
+    function playAudio() {
+      if (!audioEl) return;
+      audioEl.currentTime = 0;
+      audioEl.play().catch(() => {
+        audioBlocked = true;
+        document.getElementById('q-audio-btn').classList.remove('hidden');
+      });
+    }
+    // продолжить с места паузы (после неверного ответа) — в отличие от playAudio не перематывает
+    function resumeAudio() {
+      if (!audioEl) return;
+      audioEl.play().catch(() => {
+        audioBlocked = true;
+        document.getElementById('q-audio-btn').classList.remove('hidden');
+      });
+    }
+    document.getElementById('q-audio-btn').onclick = () => {
+      audioBlocked = false;
+      document.getElementById('q-audio-btn').classList.add('hidden');
+      playAudio();
+    };
+    socket.on('play-audio', () => {
+      // повторное проигрывание: что сейчас на экране — аудио вопроса или ответа
+      if (state && state.screen === 'reveal') playReveal();
+      else playAudio();
+    });
+
+    // --- аудио раскрытия ответа ---
+    function playReveal() {
+      if (!revealAudioEl) return;
+      revealAudioEl.currentTime = 0;
+      revealAudioEl.play().catch(() => {
+        document.getElementById('r-audio-btn').classList.remove('hidden');
+      });
+    }
+    document.getElementById('r-audio-btn').onclick = () => {
+      document.getElementById('r-audio-btn').classList.add('hidden');
+      playReveal();
+    };
+    function stopRevealAudio() {
+      if (revealAudioEl) { revealAudioEl.pause(); revealAudioEl = null; }
+      document.getElementById('r-audio-btn').classList.add('hidden');
+    }
+
+    function stopAudio() {
+      if (audioEl) { audioEl.pause(); audioEl = null; }
+      document.getElementById('q-audio-btn').classList.add('hidden');
+    }
+
+    function tick() {
+      if (!state || !state.buzzDeadline) return;
+      const left = Math.max(0, Math.ceil((state.buzzDeadline - Date.now()) / 1000));
+      const t = document.getElementById('q-timer');
+      t.textContent = left;
+      t.classList.toggle('low', left <= 5);
+    }
+
+    function render(s) {
+      const prev = state;
+      state = s;
+      document.getElementById('lobby-overlay').classList.toggle('hidden', s.screen !== 'lobby');
+      document.getElementById('board-screen').classList.toggle('hidden', s.screen === 'lobby');
+
+      // заставка спецвопроса
+      const so = document.getElementById('special-overlay');
+      const isSpecial = s.screen === 'cat-pick' || s.screen === 'auction';
+      so.classList.toggle('hidden', !isSpecial);
+      if (isSpecial) {
+        document.getElementById('special-emoji').textContent = s.screen === 'cat-pick' ? '🐈' : '🔨';
+        document.getElementById('special-title').textContent =
+          s.screen === 'cat-pick' ? 'Кот в мешке!' : 'Аукцион!';
+        stopAudio();
+      }
+
+      const qo = document.getElementById('question-overlay');
+      const isQuestion = s.screen === 'question' || s.screen === 'answer';
+      qo.classList.toggle('hidden', !isQuestion);
+
+      // раскрытие ответа: картинка/музыка показывается всем
+      const ro = document.getElementById('reveal-overlay');
+      const isReveal = s.screen === 'reveal';
+      ro.classList.toggle('hidden', !isReveal);
+      if (isReveal && s.revealMedia) {
+        stopAudio(); // заглушить аудио вопроса, если оно ещё звучит
+        const rImg = document.getElementById('r-img');
+        const rEmoji = document.getElementById('r-emoji');
+        if (s.revealMedia.img) { rImg.src = s.revealMedia.img; rImg.classList.remove('hidden'); }
+        else rImg.classList.add('hidden');
+        // 🎵 показываем, только когда есть аудио и нет картинки
+        rEmoji.classList.toggle('hidden', !s.revealMedia.audio || !!s.revealMedia.img);
+        if (s.revealMedia.audio) {
+          const key = s.current ? `${s.current.cat}:${s.current.idx}` : 'reveal';
+          if (!revealAudioEl || revealAudioEl.dataset.key !== key) {
+            stopRevealAudio();
+            revealAudioEl = new Audio(s.revealMedia.audio);
+            revealAudioEl.dataset.key = key;
+            playReveal();
+          }
+        } else if (revealAudioEl) {
+          stopRevealAudio();
+        }
+      } else if (!isReveal && revealAudioEl) {
+        stopRevealAudio();
+      }
+
+      if (s.screen === 'lobby') {
+        stopAudio();
+        document.getElementById('lobby-title').textContent = s.title;
+        document.getElementById('lobby-count').textContent =
+          s.players.length ? `Подключилось игроков: ${s.players.length}` : 'Ждём игроков…';
+        return;
+      }
+
+      if (s.screen === 'board') stopAudio();
+
+      document.getElementById('game-title').textContent = s.title;
+
+      // сетка: категории — строки слева направо
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      if (s.board) {
+        s.board.forEach(c => {
+          const row = document.createElement('div');
+          row.className = 'grid-row';
+          const cat = document.createElement('div');
+          cat.className = 'cell cat';
+          cat.textContent = c.name;
+          row.appendChild(cat);
+          c.questions.forEach(q => {
+            const el = document.createElement('div');
+            el.className = 'cell' + (q.used ? ' used' : '');
+            el.textContent = q.used ? '' : q.value;
+            row.appendChild(el);
+          });
+          grid.appendChild(row);
+        });
+      }
+
+      // счёт
+      const scores = document.getElementById('scores');
+      scores.innerHTML = '';
+      scores.classList.toggle('many', s.players.length > 6);
+      s.players.forEach(p => {
+        const el = document.createElement('div');
+        el.className = 'score-card'
+          + (s.buzzed === p.id ? ' buzzed' : '')
+          + (s.wrong && s.wrong.includes(p.id) ? ' wrong' : '');
+        el.innerHTML = `<img src="${p.avatar}" alt="">
+          <div><div class="pname"></div><div class="pscore">${p.score}</div></div>`;
+        el.querySelector('.pname').textContent = p.name;
+        scores.appendChild(el);
+      });
+
+      // вопрос
+      if (s.current && isQuestion) {
+        const catName = s.board ? s.board[s.current.cat].name : '';
+        let meta = `${catName} — ${s.current.bid || s.current.value}`;
+        if (s.current.type === 'cat') meta = `🐈 ${meta}`;
+        if (s.current.type === 'auction') meta = `🔨 ${meta}`;
+        document.getElementById('q-meta').textContent = meta;
+        document.getElementById('q-text').textContent = s.current.q;
+
+        // картинка
+        const img = document.getElementById('q-img');
+        if (s.current.img) {
+          img.src = s.current.img;
+          img.classList.remove('hidden');
+        } else {
+          img.classList.add('hidden');
+        }
+
+        // аудио: запускаем один раз при открытии вопроса
+        const qKey = `${s.current.cat}:${s.current.idx}`;
+        if (s.current.audio) {
+          if (!audioEl || audioEl.dataset.key !== qKey) {
+            stopAudio();
+            audioEl = new Audio(s.current.audio);
+            audioEl.dataset.key = qKey;
+            playAudio();
+          }
+        } else if (audioEl) {
+          stopAudio();
+        }
+
+        // музыка стоит на паузе, пока игрок отвечает; при неверном ответе
+        // продолжаем с того же места
+        if (audioEl && s.current.audio) {
+          if (s.screen === 'answer' && !audioEl.paused) audioEl.pause();
+          else if (s.screen === 'question' && audioEl.paused) resumeAudio();
+        }
+
+        const bz = document.getElementById('q-buzzed');
+        if (s.screen === 'answer' && s.buzzed) {
+          const p = s.players.find(x => x.id === s.buzzed);
+          if (p) {
+            bz.classList.remove('hidden');
+            document.getElementById('q-avatar').src = p.avatar;
+            document.getElementById('q-who').textContent = `Отвечает: ${p.name}`;
+          }
+        } else {
+          bz.classList.add('hidden');
+        }
+        tick();
+      }
+    }
+
+    socket.on('state', render);
+    setInterval(tick, 250);
+  </script>
+</body>
+</html>

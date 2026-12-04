@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QGame — Редактор пакетов</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { overflow-y: auto; user-select: text; }
+    #editor { max-width: 1100px; margin: 0 auto; padding: 20px; }
+    .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+    .toolbar select, .toolbar input {
+      font-size: 16px; padding: 10px; border-radius: 10px;
+      background: #0d1749; color: #fff; border: 2px solid #2b3fa0;
+    }
+    .toolbar input { flex: 1; min-width: 200px; }
+    .cat-card { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .cat-head { display: flex; gap: 10px; margin-bottom: 10px; }
+    .cat-head input {
+      flex: 1; font-size: 17px; font-weight: 700; padding: 10px; border-radius: 10px;
+      background: #0d1749; color: #ffd34d; border: 2px solid #2b3fa0; text-transform: uppercase;
+    }
+    .q-row {
+      display: grid; grid-template-columns: 70px 95px 2fr 1.4fr 130px 170px 170px 36px;
+      gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.08);
+    }
+    .q-row textarea, .q-row input, .q-row select {
+      width: 100%; font-size: 14px; padding: 8px; border-radius: 8px;
+      background: #0d1749; color: #fff; border: 1px solid #2b3fa0; font-family: inherit;
+    }
+    .q-row textarea { resize: vertical; min-height: 76px; }
+    .media-cell { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .q-sub {
+      grid-column: 1 / -1; display: flex; gap: 14px; align-items: center;
+      padding: 6px 0 2px; border-top: 1px dashed rgba(255,255,255,.12);
+    }
+    .q-sub .sub-label { font-size: 12px; opacity: .65; white-space: nowrap; }
+    .q-sub .media-cell { max-width: 260px; }
+    .media-cell .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; opacity: .85; }
+    .mini-btn {
+      border: 1px solid #2b3fa0; background: #16236e; color: #fff; border-radius: 8px;
+      padding: 6px 8px; cursor: pointer; font-size: 13px; white-space: nowrap;
+    }
+    .mini-btn:hover { border-color: var(--accent); }
+    .mini-btn.danger { color: #ff8a80; }
+    .save-status { font-weight: 700; margin-left: 8px; }
+    .save-status.ok { color: var(--green); }
+    .save-status.err { color: var(--red); }
+    .hint-line { opacity: .7; font-size: 13px; margin: 4px 0 16px; }
+  </style>
+</head>
+<body>
+  <div id="editor">
+    <div class="host-header">
+      <h1>🛠 Редактор пакетов</h1>
+      <a href="/host" style="color:var(--accent)">← К игре</a>
+    </div>
+
+    <div class="panel">
+      <div class="toolbar">
+        <select id="pack-list"></select>
+        <button class="btn ghost" id="btn-open">Открыть</button>
+        <button class="btn ghost" id="btn-new">＋ Новый пакет</button>
+        <input type="text" id="pack-title" placeholder="Название игры" maxlength="80">
+        <button class="btn green" id="btn-save">💾 Сохранить</button>
+        <span class="save-status" id="save-status"></span>
+      </div>
+      <div class="hint-line">
+        Тип вопроса: обычный / 🐈 кот в мешке / 🔨 аукцион.
+        Картинки и аудио загружаются в папку <code>media</code> пакета автоматически.
+        «Медиа ответа» показывается игрокам на табло после того, как вопрос сыгран.
+        Текстовый ответ по-прежнему видит только ведущий.
+        Время на ответ — в секундах (пусто = 30); для музыкальных вопросов ставьте длительность песни.
+      </div>
+      <div id="cats"></div>
+      <button class="btn" id="btn-add-cat">＋ Категория</button>
+    </div>
+  </div>
+
+  <script>
+    let pack = null;
+    let packId = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    async function loadList(selectId) {
+      const packs = await fetch('/api/packs').then(r => r.json());
+      const sel = $('pack-list');
+      sel.innerHTML = '';
+      packs.forEach(p => {
+        const o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = `${p.title} (${p.id})`;
+        sel.appendChild(o);
+      });
+      if (selectId) sel.value = selectId;
+      return packs;
+    }
+
+    async function openPack(id) {
+      const r = await fetch(`/api/packs/${id}`);
+      if (!r.ok) { setStatus('Не удалось открыть пакет', false); return; }
+      pack = await r.json();
+      packId = id;
+      $('pack-title').value = pack.title || id;
+      render();
+      setStatus(`Открыт пакет games/${id}`, true);
+    }
+
+    // русское название → допустимое имя папки (транслитерация)
+    function slugify(title) {
+      const map = {
+        а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
+        и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
+        с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch',
+        ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+      };
+      let s = title.toLowerCase().split('').map(ch => map[ch] ?? ch).join('');
+      s = s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+      return s || 'game';
+    }
+
+    function newPack() {
+      const title = prompt('Название новой игры:', 'Новая игра');
+      if (!title) return;
+      packId = slugify(title);
+      pack = { title: title.trim(), categories: [{ name: 'Категория 1', questions: [blankQ(100)] }] };
+      $('pack-title').value = pack.title;
+      render();
+      setStatus(`Новый пакет → папка games/${packId} — не забудьте сохранить`, true);
+    }
+
+    function blankQ(value) {
+      return { value, q: '', a: '', type: '', img: '', audio: '', a_img: '', a_audio: '', time: '' };
+    }
+
+    function mediaCell(kind, accept) {
+      const wrap = document.createElement('div');
+      wrap.className = 'media-cell';
+      const btn = document.createElement('button');
+      btn.className = 'mini-btn';
+      btn.textContent = kind === 'img' ? '🖼 файл' : '🎵 файл';
+      const span = document.createElement('span');
+      span.className = 'fname';
+      const clr = document.createElement('button');
+      clr.className = 'mini-btn danger';
+      clr.textContent = '✕';
+      clr.title = 'Убрать файл';
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.style.display = 'none';
+      btn.onclick = () => input.click();
+      clr.onclick = () => { span.textContent = ''; span.dataset.file = ''; };
+      input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        span.textContent = '⏳ загрузка…';
+        const data = await new Promise((res) => {
+          const rd = new FileReader();
+          rd.onload = () => res(rd.result);
+          rd.readAsDataURL(f);
+        });
+        const r = await fetch(`/api/packs/${packId}/media`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: f.name, data }),
+        }).then(x => x.json());
+        if (r.file) {
+          span.textContent = r.file;
+          span.dataset.file = r.file;
+        } else {
+          span.textContent = '⚠ ошибка';
+        }
+      };
+      wrap.append(btn, span, clr, input);
+      return { wrap, span };
+    }
+
+    function render() {
+      const cats = $('cats');
+      cats.innerHTML = '';
+      pack.categories.forEach((c, ci) => {
+        const card = document.createElement('div');
+        card.className = 'cat-card';
+
+        const head = document.createElement('div');
+        head.className = 'cat-head';
+        const nameInp = document.createElement('input');
+        nameInp.value = c.name;
+        nameInp.placeholder = 'Название категории';
+        nameInp.dataset.cat = ci;
+        const addQ = document.createElement('button');
+        addQ.className = 'mini-btn';
+        addQ.textContent = '＋ вопрос';
+        addQ.onclick = () => { c.questions.push(blankQ((c.questions.length + 1) * 100)); render(); };
+        const delCat = document.createElement('button');
+        delCat.className = 'mini-btn danger';
+        delCat.textContent = '✕ категория';
+        delCat.onclick = () => { if (confirm('Удалить категорию со всеми вопросами?')) { pack.categories.splice(ci, 1); render(); } };
+        head.append(nameInp, addQ, delCat);
+        card.appendChild(head);
+
+        c.questions.forEach((q, qi) => {
+          const row = document.createElement('div');
+          row.className = 'q-row';
+          row.dataset.cat = ci;
+          row.dataset.q = qi;
+
+          const val = document.createElement('input');
+          val.type = 'number'; val.step = 100; val.value = q.value; val.className = 'q-val';
+
+          const time = document.createElement('input');
+          time.type = 'number'; time.min = 5; time.max = 600; time.step = 5;
+          time.value = q.time || ''; time.placeholder = '30 сек'; time.className = 'q-time';
+          time.title = 'Время на ответ в секундах (пусто = 30). Для музыкальных вопросов — длительность песни';
+
+          const qt = document.createElement('textarea');
+          qt.value = q.q; qt.placeholder = 'Текст вопроса'; qt.className = 'q-q';
+
+          const qa = document.createElement('input');
+          qa.value = q.a; qa.placeholder = 'Ответ'; qa.className = 'q-a';
+
+          const type = document.createElement('select');
+          type.className = 'q-type';
+          [['', 'Обычный'], ['cat', '🐈 Кот'], ['auction', '🔨 Аукцион']].forEach(([v, t]) => {
+            const o = document.createElement('option');
+            o.value = v; o.textContent = t;
+            if ((q.type || '') === v) o.selected = true;
+            type.appendChild(o);
+          });
+
+          const img = mediaCell('img', 'image/*');
+          img.span.textContent = q.img || '';
+          img.span.dataset.file = q.img || '';
+          img.wrap.firstChild.title = 'Картинка к вопросу';
+
+          const aud = mediaCell('audio', 'audio/*');
+          aud.span.textContent = q.audio || '';
+          aud.span.dataset.file = q.audio || '';
+          aud.wrap.firstChild.title = 'Аудио к вопросу';
+
+          const del = document.createElement('button');
+          del.className = 'mini-btn danger';
+          del.textContent = '✕';
+          del.onclick = () => { c.questions.splice(qi, 1); render(); };
+
+          // подстрока: медиа ответа (видны только ведущему)
+          const sub = document.createElement('div');
+          sub.className = 'q-sub';
+          const subLabel = document.createElement('span');
+          subLabel.className = 'sub-label';
+          subLabel.textContent = 'Медиа ответа (покажется на табло после вопроса):';
+
+          const aImg = mediaCell('img', 'image/*');
+          aImg.span.textContent = q.a_img || '';
+          aImg.span.dataset.file = q.a_img || '';
+          aImg.wrap.firstChild.title = 'Картинка к ответу';
+
+          const aAud = mediaCell('audio', 'audio/*');
+          aAud.span.textContent = q.a_audio || '';
+          aAud.span.dataset.file = q.a_audio || '';
+          aAud.wrap.firstChild.title = 'Музыка/аудио к ответу';
+
+          sub.append(subLabel, aImg.wrap, aAud.wrap);
+
+          row.append(val, time, qt, qa, type, img.wrap, aud.wrap, del, sub);
+          card.appendChild(row);
+        });
+
+        cats.appendChild(card);
+      });
+    }
+
+    function collect() {
+      // названия категорий
+      document.querySelectorAll('.cat-head input').forEach(inp => {
+        pack.categories[Number(inp.dataset.cat)].name = inp.value.trim() || 'Категория';
+      });
+      document.querySelectorAll('.q-row').forEach(row => {
+        const q = pack.categories[Number(row.dataset.cat)].questions[Number(row.dataset.q)];
+        q.value = Number(row.querySelector('.q-val').value) || 0;
+        q.time = Number(row.querySelector('.q-time').value) || '';
+        q.q = row.querySelector('.q-q').value.trim();
+        q.a = row.querySelector('.q-a').value.trim();
+        q.type = row.querySelector('.q-type').value;
+        const cells = row.querySelectorAll('.fname');
+        q.img = cells[0].dataset.file || '';
+        q.audio = cells[1].dataset.file || '';
+        q.a_img = cells[2].dataset.file || '';
+        q.a_audio = cells[3].dataset.file || '';
+      });
+      pack.title = $('pack-title').value.trim() || packId;
+      return pack;
+    }
+
+    async function save() {
+      if (!pack || !packId) { setStatus('Сначала откройте или создайте пакет', false); return; }
+      const data = collect();
+      const r = await fetch(`/api/packs/${packId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      }).then(x => x.json());
+      if (r.ok) {
+        setStatus(`✔ Сохранено в games/${packId}`, true);
+        loadList(packId);
+      } else {
+        setStatus('⚠ ' + (r.error || 'ошибка сохранения'), false);
+      }
+    }
+
+    function setStatus(msg, ok) {
+      const el = $('save-status');
+      el.textContent = msg;
+      el.className = 'save-status ' + (ok ? 'ok' : 'err');
+    }
+
+    $('btn-open').onclick = () => openPack($('pack-list').value);
+    $('btn-new').onclick = newPack;
+    $('btn-save').onclick = save;
+    $('btn-add-cat').onclick = () => {
+      if (!pack) { setStatus('Сначала откройте или создайте пакет', false); return; }
+      pack.categories.push({ name: `Категория ${pack.categories.length + 1}`, questions: [blankQ(100)] });
+      render();
+    };
+
+    (async () => {
+      const packs = await loadList();
+      if (packs.length) openPack(packs[0].id);
+    })();
+  </script>
+</body>
+</html>
