@@ -47,6 +47,9 @@ host.on('toast', m => console.log('  [toast ведущему]', m));
   host.emit('host:judge', { correct: true });
   await wait(300);
   console.log('   Правильно: счёт', hostState.players.map(p => `${p.name}=${p.score}`).join(', '));
+  console.log('   После верного ответа — экран reveal:', hostState.screen === 'reveal');
+  host.emit('host:back'); // ведущий пропускает показ ответа
+  await wait(200);
 
   // --- кот в мешке (Кино 300 = cat 0, idx 2) ---
   host.emit('host:pick', { cat: 0, idx: 2 });
@@ -67,6 +70,8 @@ host.on('toast', m => console.log('  [toast ведущему]', m));
   await wait(300);
   console.log('   Неверно на коте: ячейка закрыта:', hostState.board[0].questions[2].used,
     '| штраф Алисе:', alisa.id && hostState.players.find(p => p.name === 'Алиса').score === -100); // 200-300
+  host.emit('host:back'); // пропускаем показ ответа
+  await wait(200);
 
   // --- аукцион (Наука 400 = cat 1, idx 3) ---
   host.emit('host:pick', { cat: 1, idx: 3 });
@@ -90,6 +95,8 @@ host.on('toast', m => console.log('  [toast ведущему]', m));
   console.log('   Правильно на аукционе: Алиса получила +400:',
     hostState.players.find(p => p.name === 'Алиса').score === 300); // -100+400
   console.log('   Ячейка закрыта:', hostState.board[1].questions[3].used);
+  host.emit('host:back'); // пропускаем показ ответа
+  await wait(200);
 
   // --- медиа-вопросы ---
   host.emit('host:pick', { cat: 2, idx: 4 }); // География 500 с картинкой

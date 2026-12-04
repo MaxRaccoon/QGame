@@ -129,9 +129,10 @@ function snapshot(forRole, forId) {
     buzzDeadline: state.buzzDeadline,
     wrong: [...state.wrong],
   };
-  // медиа ответа показываются всем только на экране раскрытия (после судейства)
+  // медиа и текст ответа показываются всем только на экране раскрытия (после судейства)
   if (state.screen === 'reveal' && state.current) {
     base.revealMedia = { img: state.current.a_img, audio: state.current.a_audio };
+    base.revealText = state.current.a;
   }
   // ответ (текст, картинка, аудио), чужие ставки и список пакетов видны только ведущему
   if (forRole === 'host') {
@@ -172,6 +173,8 @@ function broadcast() {
 
 function clearBuzzTimer() {
   if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+  // заодно гасим таймер автопоказа ответа — все таймеры останавливаются вместе
+  if (state.revealTimer) { clearTimeout(state.revealTimer); state.revealTimer = null; }
 }
 
 // запуск/возобновление приёма нажатий; без аргумента — время из вопроса
@@ -205,8 +208,9 @@ function backToBoard() {
   broadcast();
 }
 
-// вопрос сыгран: если у ответа есть медиа — показываем его всем на табло,
-// иначе сразу возвращаемся к табло
+// вопрос сыгран: показываем ответ на табло всем.
+// Без медиа — 3 секунды и возврат к табло автоматически;
+// с медиа (a_img/a_audio) — ведущий листает сам, мелодия может звучать дольше.
 function finishQuestion(q) {
   q.used = true;
   clearBuzzTimer();
@@ -216,11 +220,9 @@ function finishQuestion(q) {
   state.buzzed = null;
   state.buzzDeadline = null;
   state.buzzRemaining = null;
-  if (state.current && (state.current.a_img || state.current.a_audio)) {
-    state.screen = 'reveal';
-  } else {
-    state.current = null;
-    state.screen = 'board';
+  state.screen = 'reveal';
+  if (!(state.current && (state.current.a_img || state.current.a_audio))) {
+    state.revealTimer = setTimeout(backToBoard, 3000);
   }
   broadcast();
 }
@@ -558,6 +560,16 @@ io.on('connection', (socket) => {
           finishQuestion(q);
         }
       }
+    });
+
+    // ручная корректировка очков игрока (±100 и т.п.)
+    socket.on('host:adjust-score', ({ playerId, delta } = {}) => {
+      const p = state.players.get(String(playerId));
+      if (!p) return;
+      const d = Math.round(Number(delta));
+      if (!Number.isFinite(d) || d === 0) return;
+      p.score += d;
+      broadcast();
     });
 
     // повторно проиграть аудио на табло (вопрос или раскрытие ответа)

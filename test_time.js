@@ -65,14 +65,23 @@ board.on('state', s => boardState = s);
   host.emit('host:back');
   await wait(200);
 
-  // --- обычный вопрос без медиа ответа: reveal НЕ включается ---
+  // --- обычный вопрос без медиа ответа: ответ показывается 3 сек и сам уходит ---
   host.emit('host:pick', { cat: 0, idx: 1 });
   await wait(300);
   p1.emit('buzz');
   await wait(200);
   host.emit('host:judge', { correct: true });
   await wait(300);
-  console.log('5. Вопрос без a_img/a_audio → сразу табло:', hostState.screen === 'board');
+  console.log('5. Без a_img/a_audio → reveal с текстом ответа:',
+    hostState.screen === 'reveal', '| текст на табло:', boardState.revealText === '«Терминатор»');
+  await wait(3300);
+  console.log('   Через ~3 сек сам вернулся к табло:', hostState.screen === 'board');
+
+  // --- ручная корректировка очков ведущим ---
+  const before = hostState.players[0].score;
+  host.emit('host:adjust-score', { playerId: hostState.players[0].id, delta: -100 });
+  await wait(300);
+  console.log('6. Корректировка очков ведущим (−100):', hostState.players[0].score === before - 100);
 
   host.emit('host:reset');
   await wait(200);

@@ -147,8 +147,13 @@
           ${s.wrong && s.wrong.includes(p.id) ? '<span style="color:var(--red)">✘</span>' : ''}
           ${s.buzzed === p.id ? '<span style="color:var(--green);font-weight:800">ОТВЕЧАЕТ</span>' : ''}
           ${s.current && s.current.recipient === p.id && !s.buzzed ? '<span style="color:var(--accent);font-weight:800">🎯 нажимает</span>' : ''}
+          <button class="mini-btn minus adj" data-d="-100" title="Снять 100 очков">−100</button>
+          <button class="mini-btn plus adj" data-d="100" title="Добавить 100 очков">+100</button>
           <span class="sc">${p.score}</span>`;
         row.querySelector('.nm').textContent = p.name;
+        row.querySelectorAll('.adj').forEach(b => {
+          b.onclick = () => socket.emit('host:adjust-score', { playerId: p.id, delta: Number(b.dataset.d) });
+        });
         el.appendChild(row);
       });
     }

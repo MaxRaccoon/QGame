@@ -28,6 +28,8 @@ host.on('state', s => hostState = s);
   host.emit('host:judge', { correct: true });
   await wait(300);
   console.log('2. Алиса заработала 100:', hostState.players.find(p => p.id === aliceId).score === 100);
+  host.emit('host:back'); // пропускаем показ ответа
+  await wait(200);
 
   // 3. Обрыв связи и возврат: новый сокет, тот же id
   p1.disconnect();

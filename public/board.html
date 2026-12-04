@@ -42,9 +42,10 @@
     </div>
   </div>
 
-  <!-- Раскрытие ответа: медиа показывается всем после того, как вопрос сыгран -->
+  <!-- Раскрытие ответа: текст + медиа показываются всем после того, как вопрос сыгран -->
   <div id="reveal-overlay" class="hidden">
     <div class="special-title">Ответ</div>
+    <div class="q-text" id="r-text"></div>
     <img id="r-img" class="q-media hidden" alt="Картинка ответа">
     <div class="big-emoji hidden" id="r-emoji">🎵</div>
     <button id="r-audio-btn" class="audio-btn hidden">▶ Слушать</button>
@@ -145,6 +146,9 @@
       const ro = document.getElementById('reveal-overlay');
       const isReveal = s.screen === 'reveal';
       ro.classList.toggle('hidden', !isReveal);
+      if (isReveal) {
+        document.getElementById('r-text').textContent = s.revealText || '';
+      }
       if (isReveal && s.revealMedia) {
         stopAudio(); // заглушить аудио вопроса, если оно ещё звучит
         const rImg = document.getElementById('r-img');

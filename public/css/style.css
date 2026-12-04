@@ -184,3 +184,12 @@ body {
 .bid-row { display: flex; align-items: center; gap: 16px; }
 .bid-row .btn { font-size: 18px; padding: 10px 16px; }
 .bid-value { font-size: 52px; font-weight: 800; color: var(--green); min-width: 120px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---------- Мелкие кнопки (+100/−100 у ведущего) ---------- */
+.mini-btn {
+  border: 1px solid #2b3fa0; background: #16236e; color: #fff; border-radius: 8px;
+  padding: 4px 8px; cursor: pointer; font-size: 13px; white-space: nowrap;
+}
+.mini-btn:hover { border-color: var(--accent); }
+.mini-btn.minus { color: #ff8a80; }
+.mini-btn.plus { color: var(--green); }
