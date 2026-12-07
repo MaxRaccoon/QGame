@@ -189,8 +189,16 @@ function armBuzz(durationMs) {
   state.timer = setTimeout(() => {
     state.buzzOpen = false;
     state.buzzDeadline = null;
-    io.to('host').emit('toast', 'Время вышло — никто не нажал');
-    broadcast();
+    // время вышло, а нажать так никто и не успел (или нажал, но это другой сценарий):
+    // вопрос закрываем — показываем ответ, очков никто не получает,
+    // вопрос помечается сыгранным и пропадает с табло
+    if (state.screen === 'question' && !state.buzzed && state.current) {
+      const q = state.pack.categories[state.current.cat].questions[state.current.idx];
+      io.to('host').emit('toast', `Время вышло — никто не нажал. Ответ: ${state.current.a}`);
+      finishQuestion(q);
+    } else {
+      broadcast();
+    }
   }, dur);
   broadcast();
 }
